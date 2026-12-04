@@ -645,13 +645,42 @@
           user-select: none;
         }
         button:hover { opacity: 0.9; }
-        .btn-toggle.on {
-          background: #10b981;
-          color: #052e16;
+        .toggle-switch {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 2px 4px;
         }
-        .btn-toggle.off {
-          background: #334155;
+        .toggle-label {
+          font-size: 11px;
+          font-weight: 700;
           color: #cbd5e1;
+        }
+        .toggle-track {
+          position: relative;
+          width: 30px;
+          height: 17px;
+          border-radius: 999px;
+          background: #334155;
+          display: inline-block;
+        }
+        .toggle-thumb {
+          position: absolute;
+          top: 2px;
+          left: 2px;
+          width: 13px;
+          height: 13px;
+          border-radius: 50%;
+          background: #f8fafc;
+        }
+        .toggle-switch.on .toggle-track {
+          background: #10b981;
+        }
+        .toggle-switch.on .toggle-label {
+          color: #34d399;
+        }
+        .toggle-switch.on .toggle-thumb {
+          transform: translateX(13px);
         }
         .btn-profile {
           color: #cbd5e1;
@@ -697,7 +726,10 @@
           <button id="aics-import-distill" type="button">Import Distilled Facts</button>
         </div>
         <div class="pill">
-          <button class="btn-toggle on" id="aics-toggle" type="button">CS: ON</button>
+          <button class="toggle-switch on" id="aics-toggle" type="button" role="switch" aria-checked="true" title="Toggle AI Context Switch">
+            <span class="toggle-label">CS</span>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </button>
           <button class="btn-profile" id="aics-profile" type="button" title="Click to switch profile">Core</button>
           <button class="btn-expand" id="aics-expand" type="button" title="More actions">▲</button>
         </div>
@@ -737,8 +769,10 @@
     const active = Store.getActiveProfile(cachedState);
     const count = active && active.memories ? active.memories.length : 0;
 
-    toggleBtnEl.textContent = cachedState.enabled ? 'CS: ON' : 'CS: OFF';
-    toggleBtnEl.className = `btn-toggle ${cachedState.enabled ? 'on' : 'off'}`;
+    const on = Boolean(cachedState.enabled);
+    toggleBtnEl.className = `toggle-switch ${on ? 'on' : 'off'}`;
+    toggleBtnEl.setAttribute('aria-checked', on ? 'true' : 'false');
+    toggleBtnEl.title = on ? 'AI Context Switch: ON' : 'AI Context Switch: OFF';
     profileBtnEl.textContent = `${active ? active.name : 'Core'} (${count})`;
   }
 

@@ -57,8 +57,9 @@
 
   function renderMasterSwitch() {
     const on = Boolean(currentState && currentState.enabled);
-    masterToggle.textContent = on ? 'ON' : 'OFF';
-    masterToggle.className = `switch-btn ${on ? 'on' : 'off'}`;
+    masterToggle.className = `toggle-switch ${on ? 'on' : 'off'}`;
+    masterToggle.setAttribute('aria-checked', on ? 'true' : 'false');
+    masterToggle.title = on ? 'Context Switch is ON' : 'Context Switch is OFF';
   }
 
   function renderProfiles() {
