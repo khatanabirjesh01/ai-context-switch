@@ -441,5 +441,10 @@
   Store.ensureInitialized().then((state) => {
     currentState = state;
     renderAll();
+    if (chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ type: 'ENSURE_TAB_MOUNTED' }, () => {
+        void chrome.runtime.lastError;
+      });
+    }
   });
 })();

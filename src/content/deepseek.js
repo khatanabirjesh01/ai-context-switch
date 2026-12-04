@@ -7,8 +7,9 @@
 (function () {
   'use strict';
 
-  if (window.__aiContextSwitchMounted) return;
-  window.__aiContextSwitchMounted = true;
+  if (typeof window.__aicsCleanup === 'function') {
+    window.__aicsCleanup();
+  }
 
   const Engine = window.AIContextEngine;
   const Store = window.AIContextStore;
@@ -41,12 +42,16 @@
   let toastEl = null;
 
   function loadInitialState() {
+    ensureWidgetMounted();
     Store.getState()
       .then((state) => {
         cachedState = state;
         renderWidget();
       })
-      .catch(() => {});
+      .catch(() => {
+        cachedState = cachedState || Engine.createDefaultState();
+        renderWidget();
+      });
   }
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -427,16 +432,16 @@
     return true;
   }
 
-  document.addEventListener('keydown', (e) => {
+  function onDocumentKeyDown(e) {
     if (isBypassingSubmit) return;
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target;
     if (!target || (target.tagName !== 'TEXTAREA' && !target.isContentEditable)) return;
     if (hostEl && hostEl.contains(target)) return;
     maybeInjectAndIntercept(e, target, null);
-  }, true);
+  }
 
-  document.addEventListener('click', (e) => {
+  function onDocumentClick(e) {
     if (isBypassingSubmit) return;
     if (hostEl && hostEl.contains(e.target)) return;
 
@@ -457,7 +462,16 @@
     if (sendTarget) {
       maybeInjectAndIntercept(e, inputEl, sendTarget);
     }
-  }, true);
+  }
+
+  document.addEventListener('keydown', onDocumentKeyDown, true);
+  document.addEventListener('click', onDocumentClick, true);
+
+  window.__aicsCleanup = function () {
+    document.removeEventListener('keydown', onDocumentKeyDown, true);
+    document.removeEventListener('click', onDocumentClick, true);
+    if (hostEl && hostEl.isConnected) hostEl.remove();
+  };
 
   function injectManuallyIntoBox() {
     if (!cachedState) return;
@@ -599,8 +613,25 @@
 
   function ensureWidgetMounted() {
     if (hostEl && hostEl.isConnected) return;
+    const stale = document.getElementById('aics-widget-host');
+    if (stale) stale.remove();
+
     hostEl = document.createElement('div');
     hostEl.id = 'aics-widget-host';
+    hostEl.style.cssText = [
+      'display: block !important',
+      'position: fixed !important',
+      'right: 18px !important',
+      'bottom: 18px !important',
+      'width: auto !important',
+      'height: auto !important',
+      'margin: 0 !important',
+      'padding: 0 !important',
+      'z-index: 2147483647 !important',
+      'visibility: visible !important',
+      'opacity: 1 !important',
+      'pointer-events: auto !important'
+    ].join(';');
     shadowRoot = hostEl.attachShadow({ mode: 'open' });
 
     shadowRoot.innerHTML = `
@@ -630,9 +661,10 @@
           align-items: center;
           gap: 4px;
           background: #0f172a;
-          border: 1px solid #334155;
+          border: 1px solid #475569;
           border-radius: 999px;
-          padding: 3px 6px;
+          padding: 4px 7px;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
         }
         button {
           all: unset;

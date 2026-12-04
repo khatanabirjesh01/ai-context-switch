@@ -6,7 +6,8 @@
   "permissions": [
     "storage",
     "contextMenus",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "scripting"
   ],
   "host_permissions": [
     "https://chat.deepseek.com/*"

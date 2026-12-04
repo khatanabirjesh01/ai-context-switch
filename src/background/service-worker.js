@@ -24,13 +24,42 @@ function createContextMenu() {
   }
 }
 
+function injectIntoOpenDeepSeekTabs() {
+  if (!chrome.scripting || !chrome.tabs || !chrome.tabs.query) return;
+  try {
+    chrome.tabs.query({ url: 'https://chat.deepseek.com/*' }, (tabs) => {
+      if (chrome.runtime.lastError || !Array.isArray(tabs)) return;
+      for (let i = 0; i < tabs.length; i++) {
+        const tab = tabs[i];
+        if (!tab || typeof tab.id !== 'number' || tab.id < 0) continue;
+        chrome.scripting.insertCSS({
+          target: { tabId: tab.id },
+          files: ['src/content/deepseek.css']
+        }, () => { void chrome.runtime.lastError; });
+        chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: [
+            'src/shared/context-engine.js',
+            'src/shared/store.js',
+            'src/content/deepseek.js'
+          ]
+        }, () => { void chrome.runtime.lastError; });
+      }
+    });
+  } catch (_) {
+    // Ignore
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   AIContextStore.ensureInitialized().catch(() => {});
   createContextMenu();
+  injectIntoOpenDeepSeekTabs();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   AIContextStore.ensureInitialized().catch(() => {});
+  injectIntoOpenDeepSeekTabs();
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -61,6 +90,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .then((state) => sendResponse({ ok: true, state }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
+  }
+
+  if (message.type === 'ENSURE_TAB_MOUNTED') {
+    injectIntoOpenDeepSeekTabs();
+    sendResponse({ ok: true });
+    return false;
   }
 
   return false;
