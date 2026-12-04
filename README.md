@@ -1,4 +1,4 @@
-# Stateless AI Context Switch Extension
+# AI Context Switch
 
 > **Status:** Planning & Architecture Phase (documentation-only initialization; extension source files are not generated yet).
 
