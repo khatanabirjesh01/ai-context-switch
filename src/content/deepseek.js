@@ -61,12 +61,12 @@
     }
   });
 
-  function isElementVisible(el) {
+  function isElementVisible(el, minW, minH) {
     if (!el || !el.isConnected) return false;
     const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
     const rect = el.getBoundingClientRect();
-    return rect.width > 40 && rect.height > 16;
+    return rect.width >= (minW || 12) && rect.height >= (minH || 12);
   }
 
   function findComposerInput(preferredEl) {
@@ -75,15 +75,14 @@
     }
 
     const textareas = Array.from(document.querySelectorAll('textarea'));
-    const visibleTextareas = textareas.filter((ta) => isElementVisible(ta) && !ta.readOnly && !ta.disabled);
+    const visibleTextareas = textareas.filter((ta) => isElementVisible(ta, 80, 20) && !ta.readOnly && !ta.disabled);
     if (visibleTextareas.length > 0) {
-      // Prefer the bottom-most visible textarea (main chat composer)
       visibleTextareas.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
       return visibleTextareas[0];
     }
 
     const editables = Array.from(document.querySelectorAll('[contenteditable="true"]'))
-      .filter((el) => isElementVisible(el) && (!hostEl || !hostEl.contains(el)));
+      .filter((el) => isElementVisible(el, 80, 20) && (!hostEl || !hostEl.contains(el)));
     if (editables.length > 0) {
       editables.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
       return editables[0];
@@ -100,13 +99,22 @@
   function setInputText(inputEl, nextText) {
     if (!inputEl) return;
     if (inputEl.tagName === 'TEXTAREA') {
+      const prevValue = inputEl.value;
       const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
       if (descriptor && descriptor.set) {
         descriptor.set.call(inputEl, nextText);
       } else {
         inputEl.value = nextText;
       }
-      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      // Reset React's internal _valueTracker so React detects the programmatic change
+      try {
+        if (inputEl._valueTracker && typeof inputEl._valueTracker.setValue === 'function') {
+          inputEl._valueTracker.setValue(prevValue === nextText ? '' : prevValue);
+        }
+      } catch (_) {
+        // Ignore
+      }
+      inputEl.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: nextText }));
       inputEl.dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
@@ -120,6 +128,8 @@
     if (!btn) return true;
     if (btn.disabled) return true;
     if (btn.getAttribute('aria-disabled') === 'true') return true;
+    const style = window.getComputedStyle(btn);
+    if (style.pointerEvents === 'none' || style.cursor === 'not-allowed') return true;
     return false;
   }
 
@@ -138,7 +148,8 @@
     const label = [
       btn.getAttribute('aria-label') || '',
       btn.getAttribute('title') || '',
-      btn.getAttribute('data-testid') || ''
+      btn.getAttribute('data-testid') || '',
+      btn.className || ''
     ].join(' ').toLowerCase();
     if (btn.getAttribute('type') === 'submit') return true;
     return /\b(send|submit)\b/.test(label);
@@ -148,22 +159,55 @@
     if (!inputEl) return null;
     const form = inputEl.closest('form');
     if (form) return form;
+    let best = inputEl.parentElement;
     let node = inputEl.parentElement;
-    for (let depth = 0; depth < 5 && node; depth++) {
-      const buttons = node.querySelectorAll('button, [role="button"]');
-      if (buttons.length > 0 && node.getBoundingClientRect().height < 420) {
-        return node;
+    for (let depth = 0; depth < 6 && node && node !== document.body && node !== document.documentElement; depth++) {
+      const rect = node.getBoundingClientRect();
+      if (rect.height > 420) break;
+      if (rect.width >= 200) {
+        best = node;
       }
       node = node.parentElement;
     }
-    return inputEl.parentElement;
+    return best;
+  }
+
+  function collectActionButtons(container) {
+    if (!container) return [];
+    const found = new Set();
+    const semantic = container.querySelectorAll('button, [role="button"], [tabindex]');
+    for (let i = 0; i < semantic.length; i++) {
+      found.add(semantic[i]);
+    }
+    // Also detect clickable div icon buttons that lack role="button"
+    const svgs = container.querySelectorAll('svg');
+    for (let i = 0; i < svgs.length; i++) {
+      let cur = svgs[i].parentElement;
+      for (let depth = 0; depth < 3 && cur && cur !== container; depth++) {
+        const rect = cur.getBoundingClientRect();
+        if (rect.width >= 14 && rect.width <= 96 && rect.height >= 14 && rect.height <= 64) {
+          if (window.getComputedStyle(cur).cursor === 'pointer') {
+            found.add(cur);
+            break;
+          }
+        }
+        cur = cur.parentElement;
+      }
+    }
+
+    return Array.from(found).filter((el) => {
+      if (hostEl && hostEl.contains(el)) return false;
+      if (el.querySelector && el.querySelector('textarea')) return false;
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 160 || rect.height > 80) return false;
+      return isElementVisible(el, 14, 14) && !isDisabledButton(el);
+    });
   }
 
   function findSendButton(inputEl) {
     const container = findComposerContainer(inputEl);
     if (!container) return null;
-    const buttons = Array.from(container.querySelectorAll('button, [role="button"]'))
-      .filter((b) => isElementVisible(b) && !isDisabledButton(b));
+    const buttons = collectActionButtons(container);
 
     for (let i = 0; i < buttons.length; i++) {
       if (isExplicitSendButton(buttons[i]) && !isToolbarUtilityButton(buttons[i])) {
@@ -172,24 +216,42 @@
     }
 
     // Fallback: rightmost bottom-right icon button inside composer that is not a known mode toggle
-    const candidates = buttons.filter((b) => !isToolbarUtilityButton(b));
+    const candidates = buttons.filter((b) => !isToolbarUtilityButton(b) && b.querySelector && b.querySelector('svg'));
     if (candidates.length === 0) return null;
-    candidates.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
+    candidates.sort((a, b) => {
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      if (Math.abs(rb.bottom - ra.bottom) > 12) return rb.bottom - ra.bottom;
+      return rb.right - ra.right;
+    });
     return candidates[0];
   }
 
-  function isSendButtonClick(target, inputEl) {
-    const btn = target && target.closest ? target.closest('button, [role="button"]') : null;
-    if (!btn || isDisabledButton(btn)) return false;
-    if (hostEl && hostEl.contains(btn)) return false;
+  function findClickedActionButton(target, container) {
+    if (!target || !container) return null;
+    const semantic = target.closest ? target.closest('button, [role="button"], [tabindex]') : null;
+    if (semantic && container.contains(semantic)) return semantic;
+    const buttons = collectActionButtons(container);
+    for (let i = 0; i < buttons.length; i++) {
+      if (buttons[i] === target || buttons[i].contains(target)) {
+        return buttons[i];
+      }
+    }
+    return null;
+  }
 
+  function getSendButtonTarget(target, inputEl) {
     const container = findComposerContainer(inputEl);
-    if (!container || !container.contains(btn)) return false;
-    if (isToolbarUtilityButton(btn)) return false;
-    if (isExplicitSendButton(btn)) return true;
+    if (!container || !container.contains(target)) return null;
+
+    const btn = findClickedActionButton(target, container);
+    if (!btn || isDisabledButton(btn)) return null;
+    if (hostEl && hostEl.contains(btn)) return null;
+    if (isToolbarUtilityButton(btn)) return null;
+    if (isExplicitSendButton(btn)) return btn;
 
     const detectedSend = findSendButton(inputEl);
-    return detectedSend === btn;
+    return detectedSend === btn ? btn : null;
   }
 
   function syncThreadPathState() {
@@ -277,29 +339,32 @@
 
   function triggerResubmit(inputEl, sendBtn) {
     isBypassingSubmit = true;
-    window.setTimeout(() => {
-      try {
-        const activeBtn = sendBtn && sendBtn.isConnected && !isDisabledButton(sendBtn)
-          ? sendBtn
-          : findSendButton(inputEl);
-        if (activeBtn) {
-          activeBtn.click();
-        } else {
-          inputEl.dispatchEvent(new KeyboardEvent('keydown', {
-            key: 'Enter',
-            code: 'Enter',
-            keyCode: 13,
-            which: 13,
-            bubbles: true,
-            cancelable: true
-          }));
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        try {
+          const activeBtn = sendBtn && sendBtn.isConnected && !isDisabledButton(sendBtn)
+            ? sendBtn
+            : findSendButton(inputEl);
+          if (activeBtn) {
+            activeBtn.click();
+          } else {
+            inputEl.focus();
+            inputEl.dispatchEvent(new KeyboardEvent('keydown', {
+              key: 'Enter',
+              code: 'Enter',
+              keyCode: 13,
+              which: 13,
+              bubbles: true,
+              cancelable: true
+            }));
+          }
+        } finally {
+          window.setTimeout(() => {
+            isBypassingSubmit = false;
+          }, 50);
         }
-      } finally {
-        window.setTimeout(() => {
-          isBypassingSubmit = false;
-        }, 40);
-      }
-    }, 25);
+      }, 45);
+    });
   }
 
   function maybeInjectAndIntercept(e, inputEl, sendBtn) {
@@ -379,17 +444,18 @@
     if (!inputEl) return;
 
     // Reset root tracker if user clicks New Chat
-    const clickedBtn = e.target && e.target.closest ? e.target.closest('button, a, [role="button"]') : null;
-    if (clickedBtn) {
-      const label = (clickedBtn.getAttribute('aria-label') || clickedBtn.textContent || '').trim().toLowerCase();
+    const navBtn = e.target && e.target.closest ? e.target.closest('button, a, [role="button"]') : null;
+    if (navBtn) {
+      const label = (navBtn.getAttribute('aria-label') || navBtn.textContent || '').trim().toLowerCase();
       if (label === 'new chat' || label.includes('new chat')) {
         lastRootInjection = null;
         return;
       }
     }
 
-    if (isSendButtonClick(e.target, inputEl)) {
-      maybeInjectAndIntercept(e, inputEl, clickedBtn);
+    const sendTarget = getSendButtonTarget(e.target, inputEl);
+    if (sendTarget) {
+      maybeInjectAndIntercept(e, inputEl, sendTarget);
     }
   }, true);
 

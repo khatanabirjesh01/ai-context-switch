@@ -313,7 +313,7 @@
     }
 
     const label = isDriftRefresh ? 'AI Context Refresh' : 'AI Context Switch';
-    const header = `[${label} | Profile: ${profile.name}]`;
+    const header = `[${label} | Profile: ${profile.name} | User background context — use naturally to personalize your reply, do not echo this block unless asked]`;
     const footer = CONTEXT_END_MARKER;
     const fitted = fitWithinBudget(ordered, header, footer, maxContextChars);
 
@@ -328,7 +328,7 @@
 
   function wrapPromptWithContext(contextBlock, userPrompt) {
     if (!contextBlock) return userPrompt;
-    return `${contextBlock}\n\n${userPrompt}`;
+    return `${contextBlock}\n\nUser message: ${userPrompt}`;
   }
 
   function parseRememberCommand(text) {
