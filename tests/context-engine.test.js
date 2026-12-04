@@ -40,6 +40,7 @@
   test('createDefaultState and normalizeState bounds & dedup', function () {
     var def = Engine.createDefaultState();
     assert(def.enabled === true, 'default enabled should be true');
+    assert(def.deliveryMode === 'invisible', 'default deliveryMode should be invisible');
     assert(def.profiles.length === 1, 'default should have 1 profile');
 
     var normalized = Engine.normalizeState({
@@ -47,6 +48,7 @@
       maxContextChars: 50,
       driftInterval: 999,
       injectionMode: 'invalid',
+      deliveryMode: 'bad_value',
       profiles: [
         {
           id: 'p1',
@@ -62,7 +64,9 @@
     assert(normalized.maxContextChars === 250, 'min clamp maxContextChars');
     assert(normalized.driftInterval === 100, 'max clamp driftInterval');
     assert(normalized.injectionMode === 'smart', 'invalid mode falls back to smart');
+    assert(normalized.deliveryMode === 'invisible', 'invalid deliveryMode falls back to invisible');
     assert(normalized.profiles[0].memories.length === 1, 'duplicate memory deduplicated');
+    assert(Engine.normalizeState({ deliveryMode: 'visible' }).deliveryMode === 'visible', 'valid deliveryMode preserved');
   });
 
   test('smart mode Turn 1, Turn 2 skip, Turn 3 topic shift, Turn 11 drift refresh', function () {

@@ -34,6 +34,7 @@
   const addTags = document.getElementById('add-tags');
   const addPinned = document.getElementById('add-pinned');
 
+  const settingDelivery = document.getElementById('setting-delivery');
   const settingMode = document.getElementById('setting-mode');
   const settingMaxChars = document.getElementById('setting-max-chars');
   const settingDrift = document.getElementById('setting-drift');
@@ -170,6 +171,7 @@
   }
 
   function renderSettings() {
+    settingDelivery.value = currentState.deliveryMode || 'invisible';
     settingMode.value = currentState.injectionMode;
     settingMaxChars.value = String(currentState.maxContextChars);
     settingDrift.value = String(currentState.driftInterval);
@@ -336,6 +338,7 @@
 
   function saveSettings() {
     Store.updateState((s) => {
+      s.deliveryMode = settingDelivery.value;
       s.injectionMode = settingMode.value;
       s.maxContextChars = Number(settingMaxChars.value) || s.maxContextChars;
       s.driftInterval = Number(settingDrift.value);
@@ -348,6 +351,7 @@
     });
   }
 
+  settingDelivery.addEventListener('change', saveSettings);
   settingMode.addEventListener('change', saveSettings);
   settingMaxChars.addEventListener('change', saveSettings);
   settingDrift.addEventListener('change', saveSettings);

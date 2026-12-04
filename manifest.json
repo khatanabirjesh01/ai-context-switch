@@ -35,6 +35,16 @@
         "https://chat.deepseek.com/*"
       ],
       "js": [
+        "src/content/deepseek-fetch.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://chat.deepseek.com/*"
+      ],
+      "js": [
         "src/shared/context-engine.js",
         "src/shared/store.js",
         "src/content/deepseek.js"

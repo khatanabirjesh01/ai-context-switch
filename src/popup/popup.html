@@ -69,6 +69,14 @@
     <section id="tab-settings" class="tab-panel">
       <div class="stack">
         <label class="field">
+          <span>Delivery Mode</span>
+          <select id="setting-delivery">
+            <option value="invisible">Invisible (Clean Chat UI via Background Hook)</option>
+            <option value="visible">Visible (Write Context into Input Box)</option>
+          </select>
+        </label>
+
+        <label class="field">
           <span>Injection Mode</span>
           <select id="setting-mode">
             <option value="smart">Smart (Turn 1 + Topic Shifts + Drift Refresh)</option>

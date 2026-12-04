@@ -55,7 +55,8 @@ flowchart LR
     UI["Extension Popup"] <-->|"Manage Profiles & JSON/MD Export"| DB
 ```
 
-### Smart Fetching (`src/shared/context-engine.js`)
+### Smart Fetching & Invisible Delivery (`src/shared/context-engine.js`, `src/content/deepseek-fetch.js`)
+- **Invisible Mode (Default):** Intercepts outgoing `/api/.../chat` `fetch` calls in the page context so your input box and sent chat bubbles stay completely clean while DeepSeek silently receives your background context. (Can be switched back to **Visible** mode in **Settings & Files**.)
 - **Turn 1 (New Chat):** Injects **Pinned** core facts + top keyword-matched contextual memories within `maxContextChars` (default `1400` chars).
 - **Turns 2..N:** Skips repeating already-injected facts in the same thread to save tokens, only injecting newly relevant memories if your prompt shifts topic.
 - **Drift Refresh:** Every `driftInterval` turns (default `10`), automatically re-injects a concise `[AI Context Refresh]` reminder.
@@ -78,7 +79,8 @@ src/
   shared/context-engine.js     # Pure scoring, budget fitting, /remember & Markdown parsers
   shared/store.js              # chrome.storage.local wrapper & first-run seed loader
   background/service-worker.js # Event-driven context menu & init worker
-  content/deepseek.js          # React-safe submit wrapper, SPA tracker, Shadow DOM pill
+  content/deepseek-fetch.js    # Page-world fetch hook for invisible context delivery
+  content/deepseek.js          # Content script, SPA tracker, Shadow DOM toggle pill
   content/deepseek.css         # Minimal host positioning
   popup/popup.{html,css,js}    # Profile switcher, memory CRUD, settings, JSON/MD export
 tests/
@@ -101,6 +103,6 @@ node tests/context-engine.test.js
 
 ## 6. Next Milestones
 
-- **Live DeepSeek QA & Selector Hardening:** Verify React textarea / Send-button behavior across DeepSeek UI updates and optionally add clean-UI `fetch` wrapping mode.
+- **Live DeepSeek QA & Selector Hardening:** Continue verifying DeepSeek DOM/API changes across updates.
 - **Safari Packaging:** Wrap the WebExtension via `xcrun safari-web-extension-converter` for macOS Safari.
 - **Additional Site Adapters:** Modularize beyond DeepSeek to ChatGPT, Claude, or Gemini if needed.

@@ -372,37 +372,27 @@
     });
   }
 
-  function maybeInjectAndIntercept(e, inputEl, sendBtn) {
-    if (!inputEl) return false;
-    const rawText = getInputText(inputEl);
-    if (!rawText || !rawText.trim()) return false;
+  function computePromptEnrichment(rawText, state) {
+    if (!state || !state.enabled) return null;
+    if (Engine.hasContextMarker(rawText)) return null;
 
-    if (handleRememberShortcut(rawText, inputEl)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      return true;
-    }
-
-    if (!cachedState || !cachedState.enabled) return false;
-    if (Engine.hasContextMarker(rawText)) return false;
-
-    const profile = Store.getActiveProfile(cachedState);
-    if (!profile) return false;
+    const profile = Store.getActiveProfile(state);
+    if (!profile) return null;
 
     const threadKey = getThreadKey();
     const threadState = getThreadState(threadKey);
     const result = Engine.selectContextMemories({
       profile,
       promptText: rawText,
-      mode: cachedState.injectionMode,
+      mode: state.injectionMode,
       threadState,
-      maxContextChars: cachedState.maxContextChars,
-      driftInterval: cachedState.driftInterval,
+      maxContextChars: state.maxContextChars,
+      driftInterval: state.driftInterval,
       forceManual: false
     });
 
     if (!result.shouldInject) {
-      if (cachedState.injectionMode === 'smart') {
+      if (state.injectionMode === 'smart') {
         const prev = getThreadState(threadKey) || { turnCount: 0, injectedIds: [] };
         setThreadState(threadKey, {
           turnCount: result.nextTurnCount,
@@ -416,20 +406,75 @@
           };
         }
       }
-      return false;
+      return null;
     }
+
+    const wrapped = Engine.wrapPromptWithContext(result.text, rawText);
+    recordInjection(threadKey, result.selected, result.nextTurnCount);
+    return {
+      wrapped,
+      count: result.selected.length,
+      chars: result.text.length,
+      isRefresh: result.isRefresh
+    };
+  }
+
+  function maybeInjectAndIntercept(e, inputEl, sendBtn) {
+    if (!inputEl) return false;
+    const rawText = getInputText(inputEl);
+    if (!rawText || !rawText.trim()) return false;
+
+    if (handleRememberShortcut(rawText, inputEl)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return true;
+    }
+
+    if (!cachedState || !cachedState.enabled) return false;
+    if (cachedState.deliveryMode !== 'visible') return false;
+
+    const enriched = computePromptEnrichment(rawText, cachedState);
+    if (!enriched) return false;
 
     e.preventDefault();
     e.stopImmediatePropagation();
 
-    const wrapped = Engine.wrapPromptWithContext(result.text, rawText);
-    setInputText(inputEl, wrapped);
-    recordInjection(threadKey, result.selected, result.nextTurnCount);
-
-    const actionWord = result.isRefresh ? 'Refreshed' : 'Injected';
-    showToast(`${actionWord} ${result.selected.length} items (${result.text.length} chars)`);
+    setInputText(inputEl, enriched.wrapped);
+    const actionWord = enriched.isRefresh ? 'Refreshed' : 'Injected';
+    showToast(`${actionWord} ${enriched.count} items (${enriched.chars} chars)`);
     triggerResubmit(inputEl, sendBtn);
     return true;
+  }
+
+  async function onWindowMessage(event) {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const msg = event.data;
+    if (!msg || msg.__aics !== 'ENRICH_REQ' || !msg.reqId) return;
+
+    let enrichedPrompt = null;
+    try {
+      const state = cachedState || await Store.getState();
+      cachedState = state;
+      if (state && state.enabled && state.deliveryMode !== 'visible') {
+        const res = computePromptEnrichment(msg.prompt, state);
+        if (res) {
+          enrichedPrompt = res.wrapped;
+          const verb = res.isRefresh ? 'Context refreshed' : 'Context applied';
+          showToast(`${verb} (${res.count} items)`);
+        }
+      }
+    } catch (_) {
+      enrichedPrompt = null;
+    }
+
+    window.postMessage(
+      {
+        __aics: 'ENRICH_RES',
+        reqId: msg.reqId,
+        enrichedPrompt
+      },
+      window.location.origin
+    );
   }
 
   function onDocumentKeyDown(e) {
@@ -464,10 +509,12 @@
     }
   }
 
+  window.addEventListener('message', onWindowMessage);
   document.addEventListener('keydown', onDocumentKeyDown, true);
   document.addEventListener('click', onDocumentClick, true);
 
   window.__aicsCleanup = function () {
+    window.removeEventListener('message', onWindowMessage);
     document.removeEventListener('keydown', onDocumentKeyDown, true);
     document.removeEventListener('click', onDocumentClick, true);
     if (hostEl && hostEl.isConnected) hostEl.remove();

@@ -38,6 +38,11 @@ function injectIntoOpenDeepSeekTabs() {
         }, () => { void chrome.runtime.lastError; });
         chrome.scripting.executeScript({
           target: { tabId: tab.id },
+          world: 'MAIN',
+          files: ['src/content/deepseek-fetch.js']
+        }, () => { void chrome.runtime.lastError; });
+        chrome.scripting.executeScript({
+          target: { tabId: tab.id },
           files: [
             'src/shared/context-engine.js',
             'src/shared/store.js',
