@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "enabled": true,
+  "activeProfileId": "core",
+  "injectionMode": "smart",
+  "maxContextChars": 1400,
+  "driftInterval": 10,
+  "showFloatingWidget": true,
+  "profiles": [
+    {
+      "id": "core",
+      "name": "Core & Daily",
+      "memories": [
+        {
+          "id": "example_1",
+          "title": "Identity & Setup",
+          "content": "Replace with your name, role, OS/hardware constraints, and dietary/lifestyle context.",
+          "tags": ["identity", "setup"],
+          "pinned": true
+        },
+        {
+          "id": "example_2",
+          "title": "Active Priorities",
+          "content": "Replace with your current top 2-3 goals so AI replies stay aligned.",
+          "tags": ["goals", "priorities"],
+          "pinned": true
+        },
+        {
+          "id": "example_3",
+          "title": "Domain Knowledge",
+          "content": "Add topic-specific notes here (unpinned) so they are injected only when your prompt mentions matching keywords.",
+          "tags": ["coding", "study"],
+          "pinned": false
+        }
+      ]
+    }
+  ]
+}

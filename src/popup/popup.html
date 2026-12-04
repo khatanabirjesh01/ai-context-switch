@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Context Switch</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div>
+        <h1>AI Context Switch</h1>
+        <p class="subtitle">DeepSeek Local Memory</p>
+      </div>
+      <button id="master-toggle" class="switch-btn on" type="button">ON</button>
+    </header>
+
+    <section class="card profile-bar">
+      <select id="profile-select" aria-label="Active profile"></select>
+      <button id="new-profile-btn" class="btn-secondary" type="button" title="New profile">+ Profile</button>
+      <button id="delete-profile-btn" class="btn-danger-ghost" type="button" title="Delete current profile">Del</button>
+    </section>
+
+    <section id="new-profile-row" class="card profile-bar" hidden>
+      <input id="new-profile-name" type="text" placeholder="New profile name (e.g. Study, Fitness)">
+      <button id="save-profile-btn" class="btn-primary" type="button">Create</button>
+      <button id="cancel-profile-btn" class="btn-secondary" type="button">Cancel</button>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="memories" type="button">Memories</button>
+      <button class="tab" data-tab="add" type="button">+ Add</button>
+      <button class="tab" data-tab="settings" type="button">Settings &amp; Files</button>
+    </nav>
+
+    <section id="tab-memories" class="tab-panel active">
+      <div class="search-row">
+        <input id="search-input" type="search" placeholder="Filter memories or #tags...">
+        <span id="memory-count" class="count-badge">0</span>
+      </div>
+      <div id="memory-list" class="memory-list"></div>
+    </section>
+
+    <section id="tab-add" class="tab-panel">
+      <form id="add-form" class="stack">
+        <label class="field">
+          <span>Title (optional)</span>
+          <input id="add-title" type="text" placeholder="e.g. OS Exam, Tech Stack, Workout">
+        </label>
+        <label class="field">
+          <span>Fact / Context</span>
+          <textarea id="add-content" rows="3" required placeholder="Concise standalone fact or preference..."></textarea>
+        </label>
+        <label class="field">
+          <span>Tags (comma-separated, optional)</span>
+          <input id="add-tags" type="text" placeholder="cs, os, exam">
+        </label>
+        <label class="check-row">
+          <input id="add-pinned" type="checkbox">
+          <span>Pin as Core (always inject on Turn 1)</span>
+        </label>
+        <button class="btn-primary" type="submit">Save to Local DB</button>
+      </form>
+    </section>
+
+    <section id="tab-settings" class="tab-panel">
+      <div class="stack">
+        <label class="field">
+          <span>Injection Mode</span>
+          <select id="setting-mode">
+            <option value="smart">Smart (Turn 1 + Topic Shifts + Drift Refresh)</option>
+            <option value="always">Always (Every Message)</option>
+            <option value="manual">Manual Only (Via Floating Button)</option>
+          </select>
+        </label>
+
+        <div class="row-2">
+          <label class="field">
+            <span>Max Context Chars</span>
+            <input id="setting-max-chars" type="number" min="250" max="8000" step="50">
+          </label>
+          <label class="field">
+            <span>Drift Refresh (turns)</span>
+            <input id="setting-drift" type="number" min="0" max="100" step="1">
+          </label>
+        </div>
+
+        <label class="check-row">
+          <input id="setting-widget" type="checkbox">
+          <span>Show compact floating switch on DeepSeek</span>
+        </label>
+
+        <div class="divider"></div>
+
+        <div class="row-2">
+          <button id="export-json-btn" class="btn-secondary" type="button">Export JSON</button>
+          <button id="export-md-btn" class="btn-secondary" type="button">Export Markdown</button>
+        </div>
+
+        <label class="field">
+          <span>Import Profile (.json or .md)</span>
+          <input id="import-file-input" type="file" accept=".json,.md,.txt">
+        </label>
+
+        <label class="field">
+          <span>Or Paste Markdown Notes to Import</span>
+          <textarea id="import-md-text" rows="3" placeholder="## Section&#10;- **Topic:** Fact..."></textarea>
+        </label>
+        <button id="import-md-btn" class="btn-secondary" type="button">Import Pasted Markdown</button>
+      </div>
+    </section>
+
+    <footer id="status-bar" class="status-bar">Ready · Stored locally</footer>
+  </div>
+
+  <script src="../shared/context-engine.js"></script>
+  <script src="../shared/store.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

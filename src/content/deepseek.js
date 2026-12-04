@@ -1,0 +1,680 @@
+/**
+ * Ultra-lightweight DeepSeek adapter for AI Context Switch.
+ * - Zero background polling and zero streaming MutationObserver.
+ * - React-safe textarea / contenteditable wrapping on submit.
+ * - Supports /remember <fact> #tag, context switching, and on-demand distill.
+ */
+(function () {
+  'use strict';
+
+  if (window.__aiContextSwitchMounted) return;
+  window.__aiContextSwitchMounted = true;
+
+  const Engine = window.AIContextEngine;
+  const Store = window.AIContextStore;
+
+  const DISTILL_PROMPT = [
+    'Before ending, list 3-5 durable new facts about me, my constraints, preferences, or current project goals learned in this chat.',
+    'Format strictly as:',
+    '[MEMORY_UPDATE]',
+    '- **Topic:** Concise standalone fact',
+    '[/MEMORY_UPDATE]'
+  ].join('\n');
+
+  let cachedState = null;
+  let isBypassingSubmit = false;
+  let isExpanded = false;
+  let toastTimer = null;
+
+  // Bounded per-thread injection cache (max 25 threads to keep RAM flat)
+  const threadCache = new Map();
+  let lastRootInjection = null;
+  let lastSeenPath = location.pathname;
+
+  // Shadow DOM UI refs
+  let hostEl = null;
+  let shadowRoot = null;
+  let toggleBtnEl = null;
+  let profileBtnEl = null;
+  let expandBtnEl = null;
+  let panelEl = null;
+  let toastEl = null;
+
+  function loadInitialState() {
+    Store.getState()
+      .then((state) => {
+        cachedState = state;
+        renderWidget();
+      })
+      .catch(() => {});
+  }
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local' || !changes[Store.STORAGE_KEY]) return;
+    cachedState = Engine.normalizeState(changes[Store.STORAGE_KEY].newValue);
+    renderWidget();
+  });
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'SHOW_TOAST' && msg.text) {
+      showToast(msg.text);
+    }
+  });
+
+  function isElementVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 40 && rect.height > 16;
+  }
+
+  function findComposerInput(preferredEl) {
+    if (preferredEl && (preferredEl.tagName === 'TEXTAREA' || preferredEl.isContentEditable)) {
+      if (!hostEl || !hostEl.contains(preferredEl)) return preferredEl;
+    }
+
+    const textareas = Array.from(document.querySelectorAll('textarea'));
+    const visibleTextareas = textareas.filter((ta) => isElementVisible(ta) && !ta.readOnly && !ta.disabled);
+    if (visibleTextareas.length > 0) {
+      // Prefer the bottom-most visible textarea (main chat composer)
+      visibleTextareas.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
+      return visibleTextareas[0];
+    }
+
+    const editables = Array.from(document.querySelectorAll('[contenteditable="true"]'))
+      .filter((el) => isElementVisible(el) && (!hostEl || !hostEl.contains(el)));
+    if (editables.length > 0) {
+      editables.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
+      return editables[0];
+    }
+    return null;
+  }
+
+  function getInputText(inputEl) {
+    if (!inputEl) return '';
+    if (inputEl.tagName === 'TEXTAREA') return inputEl.value || '';
+    return inputEl.innerText || inputEl.textContent || '';
+  }
+
+  function setInputText(inputEl, nextText) {
+    if (!inputEl) return;
+    if (inputEl.tagName === 'TEXTAREA') {
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
+      if (descriptor && descriptor.set) {
+        descriptor.set.call(inputEl, nextText);
+      } else {
+        inputEl.value = nextText;
+      }
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+
+    inputEl.focus();
+    inputEl.textContent = nextText;
+    inputEl.dispatchEvent(new InputEvent('input', { bubbles: true, data: nextText, inputType: 'insertText' }));
+  }
+
+  function isDisabledButton(btn) {
+    if (!btn) return true;
+    if (btn.disabled) return true;
+    if (btn.getAttribute('aria-disabled') === 'true') return true;
+    return false;
+  }
+
+  function isToolbarUtilityButton(btn) {
+    const label = [
+      btn.getAttribute('aria-label') || '',
+      btn.getAttribute('title') || '',
+      btn.getAttribute('data-testid') || '',
+      btn.textContent || ''
+    ].join(' ').toLowerCase();
+
+    return /\b(deepthink|think|reason|r1|search|web|attach|upload|file|image|mic|voice|stop|cancel|pause|new chat)\b/.test(label);
+  }
+
+  function isExplicitSendButton(btn) {
+    const label = [
+      btn.getAttribute('aria-label') || '',
+      btn.getAttribute('title') || '',
+      btn.getAttribute('data-testid') || ''
+    ].join(' ').toLowerCase();
+    if (btn.getAttribute('type') === 'submit') return true;
+    return /\b(send|submit)\b/.test(label);
+  }
+
+  function findComposerContainer(inputEl) {
+    if (!inputEl) return null;
+    const form = inputEl.closest('form');
+    if (form) return form;
+    let node = inputEl.parentElement;
+    for (let depth = 0; depth < 5 && node; depth++) {
+      const buttons = node.querySelectorAll('button, [role="button"]');
+      if (buttons.length > 0 && node.getBoundingClientRect().height < 420) {
+        return node;
+      }
+      node = node.parentElement;
+    }
+    return inputEl.parentElement;
+  }
+
+  function findSendButton(inputEl) {
+    const container = findComposerContainer(inputEl);
+    if (!container) return null;
+    const buttons = Array.from(container.querySelectorAll('button, [role="button"]'))
+      .filter((b) => isElementVisible(b) && !isDisabledButton(b));
+
+    for (let i = 0; i < buttons.length; i++) {
+      if (isExplicitSendButton(buttons[i]) && !isToolbarUtilityButton(buttons[i])) {
+        return buttons[i];
+      }
+    }
+
+    // Fallback: rightmost bottom-right icon button inside composer that is not a known mode toggle
+    const candidates = buttons.filter((b) => !isToolbarUtilityButton(b));
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
+    return candidates[0];
+  }
+
+  function isSendButtonClick(target, inputEl) {
+    const btn = target && target.closest ? target.closest('button, [role="button"]') : null;
+    if (!btn || isDisabledButton(btn)) return false;
+    if (hostEl && hostEl.contains(btn)) return false;
+
+    const container = findComposerContainer(inputEl);
+    if (!container || !container.contains(btn)) return false;
+    if (isToolbarUtilityButton(btn)) return false;
+    if (isExplicitSendButton(btn)) return true;
+
+    const detectedSend = findSendButton(inputEl);
+    return detectedSend === btn;
+  }
+
+  function syncThreadPathState() {
+    const currentPath = location.pathname;
+    if (currentPath !== lastSeenPath) {
+      if (currentPath === '/' || currentPath === '/new') {
+        lastRootInjection = null;
+      } else if (lastRootInjection && !threadCache.has(currentPath)) {
+        const ageMs = Date.now() - lastRootInjection.timestamp;
+        if (ageMs < 15 * 60 * 1000) {
+          setThreadState(currentPath, {
+            turnCount: lastRootInjection.turnCount,
+            injectedIds: Array.from(lastRootInjection.injectedIds)
+          });
+        }
+        lastRootInjection = null;
+      }
+      lastSeenPath = currentPath;
+    }
+  }
+
+  function getThreadKey() {
+    syncThreadPathState();
+    return location.pathname || '/';
+  }
+
+  function getThreadState(key) {
+    return threadCache.get(key) || null;
+  }
+
+  function setThreadState(key, state) {
+    if (threadCache.has(key)) {
+      threadCache.delete(key);
+    }
+    threadCache.set(key, state);
+    if (threadCache.size > 25) {
+      const oldestKey = threadCache.keys().next().value;
+      threadCache.delete(oldestKey);
+    }
+  }
+
+  function recordInjection(threadKey, selectedMemories, nextTurnCount) {
+    const prev = getThreadState(threadKey);
+    const mergedIds = new Set(prev && Array.isArray(prev.injectedIds) ? prev.injectedIds : []);
+    for (let i = 0; i < selectedMemories.length; i++) {
+      mergedIds.add(selectedMemories[i].id);
+    }
+    const nextState = {
+      turnCount: nextTurnCount,
+      injectedIds: Array.from(mergedIds)
+    };
+    setThreadState(threadKey, nextState);
+    if (threadKey === '/' || threadKey === '/new') {
+      lastRootInjection = {
+        timestamp: Date.now(),
+        turnCount: nextTurnCount,
+        injectedIds: Array.from(mergedIds)
+      };
+    }
+  }
+
+  function handleRememberShortcut(rawText, inputEl) {
+    const parsed = Engine.parseRememberCommand(rawText);
+    if (!parsed.matched) return false;
+
+    setInputText(inputEl, '');
+    Store.addMemoryToProfile(null, {
+      title: parsed.title,
+      content: parsed.content,
+      tags: parsed.tags,
+      pinned: false
+    }).then((res) => {
+      cachedState = res.state;
+      renderWidget();
+      if (res.added) {
+        showToast(`Saved: "${parsed.content.slice(0, 36)}${parsed.content.length > 36 ? '...' : ''}"`);
+      } else if (res.duplicate) {
+        showToast('Already saved in active profile');
+      }
+    }).catch(() => {
+      showToast('Failed to save note');
+    });
+    return true;
+  }
+
+  function triggerResubmit(inputEl, sendBtn) {
+    isBypassingSubmit = true;
+    window.setTimeout(() => {
+      try {
+        const activeBtn = sendBtn && sendBtn.isConnected && !isDisabledButton(sendBtn)
+          ? sendBtn
+          : findSendButton(inputEl);
+        if (activeBtn) {
+          activeBtn.click();
+        } else {
+          inputEl.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter',
+            code: 'Enter',
+            keyCode: 13,
+            which: 13,
+            bubbles: true,
+            cancelable: true
+          }));
+        }
+      } finally {
+        window.setTimeout(() => {
+          isBypassingSubmit = false;
+        }, 40);
+      }
+    }, 25);
+  }
+
+  function maybeInjectAndIntercept(e, inputEl, sendBtn) {
+    if (!inputEl) return false;
+    const rawText = getInputText(inputEl);
+    if (!rawText || !rawText.trim()) return false;
+
+    if (handleRememberShortcut(rawText, inputEl)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return true;
+    }
+
+    if (!cachedState || !cachedState.enabled) return false;
+    if (Engine.hasContextMarker(rawText)) return false;
+
+    const profile = Store.getActiveProfile(cachedState);
+    if (!profile) return false;
+
+    const threadKey = getThreadKey();
+    const threadState = getThreadState(threadKey);
+    const result = Engine.selectContextMemories({
+      profile,
+      promptText: rawText,
+      mode: cachedState.injectionMode,
+      threadState,
+      maxContextChars: cachedState.maxContextChars,
+      driftInterval: cachedState.driftInterval,
+      forceManual: false
+    });
+
+    if (!result.shouldInject) {
+      if (cachedState.injectionMode === 'smart') {
+        const prev = getThreadState(threadKey) || { turnCount: 0, injectedIds: [] };
+        setThreadState(threadKey, {
+          turnCount: result.nextTurnCount,
+          injectedIds: prev.injectedIds
+        });
+        if (threadKey === '/' || threadKey === '/new') {
+          lastRootInjection = {
+            timestamp: Date.now(),
+            turnCount: result.nextTurnCount,
+            injectedIds: prev.injectedIds.slice()
+          };
+        }
+      }
+      return false;
+    }
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const wrapped = Engine.wrapPromptWithContext(result.text, rawText);
+    setInputText(inputEl, wrapped);
+    recordInjection(threadKey, result.selected, result.nextTurnCount);
+
+    const actionWord = result.isRefresh ? 'Refreshed' : 'Injected';
+    showToast(`${actionWord} ${result.selected.length} items (${result.text.length} chars)`);
+    triggerResubmit(inputEl, sendBtn);
+    return true;
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (isBypassingSubmit) return;
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (!target || (target.tagName !== 'TEXTAREA' && !target.isContentEditable)) return;
+    if (hostEl && hostEl.contains(target)) return;
+    maybeInjectAndIntercept(e, target, null);
+  }, true);
+
+  document.addEventListener('click', (e) => {
+    if (isBypassingSubmit) return;
+    if (hostEl && hostEl.contains(e.target)) return;
+
+    const inputEl = findComposerInput();
+    if (!inputEl) return;
+
+    // Reset root tracker if user clicks New Chat
+    const clickedBtn = e.target && e.target.closest ? e.target.closest('button, a, [role="button"]') : null;
+    if (clickedBtn) {
+      const label = (clickedBtn.getAttribute('aria-label') || clickedBtn.textContent || '').trim().toLowerCase();
+      if (label === 'new chat' || label.includes('new chat')) {
+        lastRootInjection = null;
+        return;
+      }
+    }
+
+    if (isSendButtonClick(e.target, inputEl)) {
+      maybeInjectAndIntercept(e, inputEl, clickedBtn);
+    }
+  }, true);
+
+  function injectManuallyIntoBox() {
+    if (!cachedState) return;
+    const inputEl = findComposerInput();
+    if (!inputEl) {
+      showToast('Chat box not found');
+      return;
+    }
+    const rawText = getInputText(inputEl);
+    if (Engine.hasContextMarker(rawText)) {
+      showToast('Context already in input box');
+      return;
+    }
+    const profile = Store.getActiveProfile(cachedState);
+    if (!profile || profile.memories.length === 0) {
+      showToast('No memories in active profile');
+      return;
+    }
+
+    const threadKey = getThreadKey();
+    const threadState = getThreadState(threadKey);
+    const result = Engine.selectContextMemories({
+      profile,
+      promptText: rawText || profile.name,
+      mode: cachedState.injectionMode,
+      threadState,
+      maxContextChars: cachedState.maxContextChars,
+      driftInterval: cachedState.driftInterval,
+      forceManual: true
+    });
+
+    if (!result.shouldInject) {
+      showToast('Nothing to inject');
+      return;
+    }
+
+    const wrapped = rawText.trim()
+      ? Engine.wrapPromptWithContext(result.text, rawText)
+      : `${result.text}\n\n`;
+    setInputText(inputEl, wrapped);
+    inputEl.focus();
+    recordInjection(threadKey, result.selected, result.nextTurnCount);
+    showToast(`Inserted ${result.selected.length} memories`);
+  }
+
+  function saveCurrentSelection() {
+    const selection = window.getSelection ? String(window.getSelection().toString() || '').trim() : '';
+    if (!selection) {
+      showToast('Highlight text in the chat first');
+      return;
+    }
+    Store.addMemoryToProfile(null, {
+      title: 'Saved Selection',
+      content: selection
+    }).then((res) => {
+      cachedState = res.state;
+      renderWidget();
+      showToast(res.added ? 'Saved highlight to memory' : 'Already in active profile');
+    }).catch(() => {
+      showToast('Failed to save highlight');
+    });
+  }
+
+  function insertDistillPrompt() {
+    const inputEl = findComposerInput();
+    if (!inputEl) {
+      showToast('Chat box not found');
+      return;
+    }
+    setInputText(inputEl, DISTILL_PROMPT);
+    inputEl.focus();
+    showToast('Distill prompt ready — press Enter to send');
+  }
+
+  function importLastDistilledReply() {
+    const blocks = Array.from(document.querySelectorAll('main, [class*="chat"], [class*="message"], .ds-markdown, article, div'))
+      .filter((el) => {
+        if (hostEl && hostEl.contains(el)) return false;
+        return el.textContent && el.textContent.includes('[MEMORY_UPDATE]') && el.children.length < 25;
+      });
+
+    if (blocks.length === 0) {
+      showToast('No [MEMORY_UPDATE] block found on page');
+      return;
+    }
+
+    const latest = blocks[blocks.length - 1].innerText || blocks[blocks.length - 1].textContent || '';
+    const parsed = Engine.parseMemoryUpdateBlock(latest);
+    if (parsed.length === 0) {
+      showToast('Could not parse facts from [MEMORY_UPDATE]');
+      return;
+    }
+
+    Store.addManyMemories(null, parsed).then((res) => {
+      cachedState = res.state;
+      renderWidget();
+      showToast(res.addedCount > 0 ? `Imported ${res.addedCount} new facts` : 'All distilled facts already saved');
+    }).catch(() => {
+      showToast('Import failed');
+    });
+  }
+
+  function toggleContextSwitch() {
+    if (!cachedState) return;
+    Store.updateState((s) => {
+      s.enabled = !s.enabled;
+      return s;
+    }).then((next) => {
+      cachedState = next;
+      renderWidget();
+      showToast(next.enabled ? 'Context Switch ON' : 'Context Switch OFF');
+    });
+  }
+
+  function cycleActiveProfile() {
+    if (!cachedState || !cachedState.profiles || cachedState.profiles.length < 2) return;
+    Store.updateState((s) => {
+      const idx = s.profiles.findIndex((p) => p.id === s.activeProfileId);
+      const nextIdx = (idx + 1) % s.profiles.length;
+      s.activeProfileId = s.profiles[nextIdx].id;
+      return s;
+    }).then((next) => {
+      cachedState = next;
+      const active = Store.getActiveProfile(next);
+      renderWidget();
+      showToast(`Profile: ${active ? active.name : 'Default'}`);
+    });
+  }
+
+  function showToast(text) {
+    if (!toastEl) return;
+    toastEl.textContent = text;
+    toastEl.classList.add('visible');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      if (toastEl) toastEl.classList.remove('visible');
+    }, 2600);
+  }
+
+  function ensureWidgetMounted() {
+    if (hostEl && hostEl.isConnected) return;
+    hostEl = document.createElement('div');
+    hostEl.id = 'aics-widget-host';
+    shadowRoot = hostEl.attachShadow({ mode: 'open' });
+
+    shadowRoot.innerHTML = `
+      <style>
+        .wrap {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 6px;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          font-size: 12px;
+          color: #e2e8f0;
+        }
+        .toast {
+          display: none;
+          background: #0f172a;
+          color: #f8fafc;
+          border: 1px solid #334155;
+          border-radius: 6px;
+          padding: 5px 9px;
+          font-size: 11px;
+          max-width: 260px;
+        }
+        .toast.visible { display: block; }
+        .pill {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          background: #0f172a;
+          border: 1px solid #334155;
+          border-radius: 999px;
+          padding: 3px 6px;
+        }
+        button {
+          all: unset;
+          cursor: pointer;
+          border-radius: 999px;
+          padding: 3px 8px;
+          font-size: 11px;
+          font-weight: 600;
+          line-height: 1.3;
+          user-select: none;
+        }
+        button:hover { opacity: 0.9; }
+        .btn-toggle.on {
+          background: #10b981;
+          color: #052e16;
+        }
+        .btn-toggle.off {
+          background: #334155;
+          color: #cbd5e1;
+        }
+        .btn-profile {
+          color: #cbd5e1;
+          background: #1e293b;
+          max-width: 120px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .btn-expand {
+          color: #94a3b8;
+          padding: 3px 6px;
+        }
+        .panel {
+          display: none;
+          flex-direction: column;
+          gap: 4px;
+          background: #0f172a;
+          border: 1px solid #334155;
+          border-radius: 8px;
+          padding: 6px;
+          min-width: 158px;
+        }
+        .panel.open { display: flex; }
+        .panel button {
+          border-radius: 5px;
+          padding: 5px 8px;
+          background: #1e293b;
+          color: #e2e8f0;
+          font-weight: 500;
+          text-align: left;
+        }
+        .panel button:hover {
+          background: #334155;
+        }
+      </style>
+      <div class="wrap">
+        <div class="toast" id="aics-toast"></div>
+        <div class="panel" id="aics-panel">
+          <button id="aics-inject" type="button">+ Inject Context Now</button>
+          <button id="aics-save-sel" type="button">Save Highlighted Text</button>
+          <button id="aics-distill" type="button">Insert Distill Prompt</button>
+          <button id="aics-import-distill" type="button">Import Distilled Facts</button>
+        </div>
+        <div class="pill">
+          <button class="btn-toggle on" id="aics-toggle" type="button">CS: ON</button>
+          <button class="btn-profile" id="aics-profile" type="button" title="Click to switch profile">Core</button>
+          <button class="btn-expand" id="aics-expand" type="button" title="More actions">▲</button>
+        </div>
+      </div>
+    `;
+
+    toggleBtnEl = shadowRoot.getElementById('aics-toggle');
+    profileBtnEl = shadowRoot.getElementById('aics-profile');
+    expandBtnEl = shadowRoot.getElementById('aics-expand');
+    panelEl = shadowRoot.getElementById('aics-panel');
+    toastEl = shadowRoot.getElementById('aics-toast');
+
+    toggleBtnEl.addEventListener('click', toggleContextSwitch);
+    profileBtnEl.addEventListener('click', cycleActiveProfile);
+    expandBtnEl.addEventListener('click', () => {
+      isExpanded = !isExpanded;
+      panelEl.classList.toggle('open', isExpanded);
+      expandBtnEl.textContent = isExpanded ? '▼' : '▲';
+    });
+
+    shadowRoot.getElementById('aics-inject').addEventListener('click', injectManuallyIntoBox);
+    shadowRoot.getElementById('aics-save-sel').addEventListener('click', saveCurrentSelection);
+    shadowRoot.getElementById('aics-distill').addEventListener('click', insertDistillPrompt);
+    shadowRoot.getElementById('aics-import-distill').addEventListener('click', importLastDistilledReply);
+
+    document.documentElement.appendChild(hostEl);
+  }
+
+  function renderWidget() {
+    if (!cachedState) return;
+    if (!cachedState.showFloatingWidget) {
+      if (hostEl && hostEl.isConnected) hostEl.remove();
+      return;
+    }
+
+    ensureWidgetMounted();
+    const active = Store.getActiveProfile(cachedState);
+    const count = active && active.memories ? active.memories.length : 0;
+
+    toggleBtnEl.textContent = cachedState.enabled ? 'CS: ON' : 'CS: OFF';
+    toggleBtnEl.className = `btn-toggle ${cachedState.enabled ? 'on' : 'off'}`;
+    profileBtnEl.textContent = `${active ? active.name : 'Core'} (${count})`;
+  }
+
+  loadInitialState();
+})();

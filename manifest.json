@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "AI Context Switch",
+  "version": "0.1.0",
+  "description": "Ultra-lightweight toggleable local memory & Context Switch for DeepSeek.",
+  "permissions": [
+    "storage",
+    "contextMenus",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://chat.deepseek.com/*"
+  ],
+  "background": {
+    "service_worker": "src/background/service-worker.js"
+  },
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_title": "AI Context Switch",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chat.deepseek.com/*"
+      ],
+      "js": [
+        "src/shared/context-engine.js",
+        "src/shared/store.js",
+        "src/content/deepseek.js"
+      ],
+      "css": [
+        "src/content/deepseek.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

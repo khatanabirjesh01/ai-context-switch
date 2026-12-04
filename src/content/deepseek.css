@@ -1,0 +1,9 @@
+/* Minimal isolated host rules for AI Context Switch widget */
+#aics-widget-host {
+  all: initial;
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483640;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
