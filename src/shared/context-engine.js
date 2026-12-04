@@ -41,6 +41,8 @@
       maxContextChars: 1400,
       driftInterval: 10,
       showFloatingWidget: true,
+      widgetLocked: false,
+      widgetPosition: null,
       profiles: [
         {
           id: 'core',
@@ -125,6 +127,18 @@
     const validDelivery = new Set(['invisible', 'visible']);
     const deliveryMode = validDelivery.has(raw.deliveryMode) ? raw.deliveryMode : base.deliveryMode;
 
+    let widgetPosition = null;
+    if (raw.widgetPosition && typeof raw.widgetPosition === 'object') {
+      const left = Number(raw.widgetPosition.left);
+      const top = Number(raw.widgetPosition.top);
+      if (Number.isFinite(left) && Number.isFinite(top)) {
+        widgetPosition = {
+          left: Math.min(8000, Math.max(0, Math.round(left))),
+          top: Math.min(8000, Math.max(0, Math.round(top)))
+        };
+      }
+    }
+
     return {
       version: 1,
       enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : base.enabled,
@@ -134,6 +148,8 @@
       maxContextChars: clampNumber(raw.maxContextChars, 250, 8000, base.maxContextChars),
       driftInterval: clampNumber(raw.driftInterval, 0, 100, base.driftInterval),
       showFloatingWidget: raw.showFloatingWidget !== undefined ? Boolean(raw.showFloatingWidget) : true,
+      widgetLocked: raw.widgetLocked !== undefined ? Boolean(raw.widgetLocked) : false,
+      widgetPosition,
       profiles
     };
   }

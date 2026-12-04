@@ -35,11 +35,15 @@
   // Shadow DOM UI refs
   let hostEl = null;
   let shadowRoot = null;
+  let wrapEl = null;
+  let dragHandleEl = null;
   let toggleBtnEl = null;
   let profileBtnEl = null;
+  let lockBtnEl = null;
   let expandBtnEl = null;
   let panelEl = null;
   let toastEl = null;
+  let activeDragCleanup = null;
 
   function loadInitialState() {
     ensureWidgetMounted();
@@ -514,6 +518,7 @@
   document.addEventListener('click', onDocumentClick, true);
 
   window.__aicsCleanup = function () {
+    if (typeof activeDragCleanup === 'function') activeDragCleanup();
     window.removeEventListener('message', onWindowMessage);
     document.removeEventListener('keydown', onDocumentKeyDown, true);
     document.removeEventListener('click', onDocumentClick, true);
@@ -658,6 +663,146 @@
     }, 2600);
   }
 
+  function toggleWidgetLock() {
+    if (!cachedState) return;
+    Store.updateState((s) => {
+      s.widgetLocked = !s.widgetLocked;
+      return s;
+    }).then((next) => {
+      cachedState = next;
+      renderWidget();
+      showToast(next.widgetLocked ? 'Pill fixed in place' : 'Pill unlocked (drag grip to move)');
+    });
+  }
+
+  function resetWidgetPosition() {
+    if (!cachedState) return;
+    Store.updateState((s) => {
+      s.widgetPosition = null;
+      return s;
+    }).then((next) => {
+      cachedState = next;
+      renderWidget();
+      showToast('Pill moved to top-right');
+    });
+  }
+
+  function updatePanelPlacement() {
+    if (!hostEl || !wrapEl || !expandBtnEl) return;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    let rect = { left: vw - 220, top: 16, width: 200, height: 34 };
+    if (typeof hostEl.getBoundingClientRect === 'function') {
+      const r = hostEl.getBoundingClientRect();
+      if (r && Number.isFinite(r.top)) rect = r;
+    }
+
+    const openDown = rect.top < vh * 0.5;
+    const alignLeft = (rect.left + rect.width / 2) < vw * 0.5;
+
+    wrapEl.classList.toggle('open-down', openDown);
+    wrapEl.classList.toggle('align-left', alignLeft);
+    if (openDown) {
+      expandBtnEl.textContent = isExpanded ? '▲' : '▼';
+    } else {
+      expandBtnEl.textContent = isExpanded ? '▼' : '▲';
+    }
+  }
+
+  function applyWidgetPosition(pos) {
+    if (!hostEl) return;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const w = hostEl.offsetWidth || 210;
+    const h = hostEl.offsetHeight || 36;
+
+    if (pos && Number.isFinite(pos.left) && Number.isFinite(pos.top)) {
+      const clampedLeft = Math.min(Math.max(8, vw - w - 8), Math.max(8, pos.left));
+      const clampedTop = Math.min(Math.max(8, vh - h - 8), Math.max(8, pos.top));
+      hostEl.style.setProperty('left', `${clampedLeft}px`, 'important');
+      hostEl.style.setProperty('top', `${clampedTop}px`, 'important');
+      hostEl.style.setProperty('right', 'auto', 'important');
+      hostEl.style.setProperty('bottom', 'auto', 'important');
+    } else {
+      hostEl.style.setProperty('top', '16px', 'important');
+      hostEl.style.setProperty('right', '20px', 'important');
+      hostEl.style.setProperty('left', 'auto', 'important');
+      hostEl.style.setProperty('bottom', 'auto', 'important');
+    }
+    updatePanelPlacement();
+  }
+
+  function startDrag(e) {
+    if (e.button !== 0) return;
+    if (cachedState && cachedState.widgetLocked) return;
+    e.preventDefault();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const rect = hostEl.getBoundingClientRect();
+    let currentLeft = rect.left;
+    let currentTop = rect.top;
+    let moved = false;
+
+    dragHandleEl.style.cursor = 'grabbing';
+
+    function onMove(ev) {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const w = hostEl.offsetWidth || rect.width || 210;
+      const h = hostEl.offsetHeight || rect.height || 36;
+      currentLeft = Math.min(Math.max(8, vw - w - 8), Math.max(8, rect.left + dx));
+      currentTop = Math.min(Math.max(8, vh - h - 8), Math.max(8, rect.top + dy));
+      hostEl.style.setProperty('left', `${Math.round(currentLeft)}px`, 'important');
+      hostEl.style.setProperty('top', `${Math.round(currentTop)}px`, 'important');
+      hostEl.style.setProperty('right', 'auto', 'important');
+      hostEl.style.setProperty('bottom', 'auto', 'important');
+      updatePanelPlacement();
+    }
+
+    function cleanup() {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+      if (dragHandleEl) dragHandleEl.style.cursor = 'grab';
+      activeDragCleanup = null;
+    }
+
+    function onUp() {
+      cleanup();
+      if (!moved) return;
+      const nextPos = {
+        left: Math.round(currentLeft),
+        top: Math.round(currentTop)
+      };
+      Store.updateState((s) => {
+        s.widgetPosition = nextPos;
+        return s;
+      }).then((next) => {
+        cachedState = next;
+      }).catch(() => {});
+    }
+
+    activeDragCleanup = cleanup;
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+  }
+
+  function renderLockButton(locked) {
+    if (!lockBtnEl || !dragHandleEl) return;
+    lockBtnEl.className = `btn-lock ${locked ? 'locked' : 'unlocked'}`;
+    lockBtnEl.title = locked ? 'Fixed in place (click to unlock)' : 'Movable (click to lock in place)';
+    lockBtnEl.setAttribute('aria-pressed', locked ? 'true' : 'false');
+    dragHandleEl.classList.toggle('locked', locked);
+    lockBtnEl.innerHTML = locked
+      ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
+      : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+  }
+
   function ensureWidgetMounted() {
     if (hostEl && hostEl.isConnected) return;
     const stale = document.getElementById('aics-widget-host');
@@ -668,8 +813,8 @@
     hostEl.style.cssText = [
       'display: block !important',
       'position: fixed !important',
-      'right: 18px !important',
-      'bottom: 18px !important',
+      'top: 16px !important',
+      'right: 20px !important',
       'width: auto !important',
       'height: auto !important',
       'margin: 0 !important',
@@ -691,6 +836,12 @@
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           font-size: 12px;
           color: #e2e8f0;
+        }
+        .wrap.open-down {
+          flex-direction: column-reverse;
+        }
+        .wrap.align-left {
+          align-items: flex-start;
         }
         .toast {
           display: none;
@@ -724,6 +875,18 @@
           user-select: none;
         }
         button:hover { opacity: 0.9; }
+        .drag-handle {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          padding: 3px 4px;
+          color: #94a3b8;
+          cursor: grab;
+          touch-action: none;
+          user-select: none;
+        }
+        .drag-handle:hover { color: #e2e8f0; }
+        .drag-handle.locked { display: none; }
         .toggle-switch {
           display: inline-flex;
           align-items: center;
@@ -769,6 +932,16 @@
           text-overflow: ellipsis;
           white-space: nowrap;
         }
+        .btn-lock {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          padding: 3px 5px;
+          color: #94a3b8;
+        }
+        .btn-lock.locked {
+          color: #fbbf24;
+        }
         .btn-expand {
           color: #94a3b8;
           padding: 3px 6px;
@@ -781,7 +954,7 @@
           border: 1px solid #334155;
           border-radius: 8px;
           padding: 6px;
-          min-width: 158px;
+          min-width: 164px;
         }
         .panel.open { display: flex; }
         .panel button {
@@ -796,45 +969,59 @@
           background: #334155;
         }
       </style>
-      <div class="wrap">
+      <div class="wrap" id="aics-wrap">
         <div class="toast" id="aics-toast"></div>
         <div class="panel" id="aics-panel">
           <button id="aics-inject" type="button">+ Inject Context Now</button>
           <button id="aics-save-sel" type="button">Save Highlighted Text</button>
           <button id="aics-distill" type="button">Insert Distill Prompt</button>
           <button id="aics-import-distill" type="button">Import Distilled Facts</button>
+          <button id="aics-reset-pos" type="button">Reset Pill Position</button>
         </div>
         <div class="pill">
+          <span class="drag-handle" id="aics-drag" title="Drag to move pill">
+            <svg width="10" height="12" viewBox="0 0 10 12" fill="currentColor"><circle cx="2" cy="2" r="1.2"/><circle cx="7" cy="2" r="1.2"/><circle cx="2" cy="6" r="1.2"/><circle cx="7" cy="6" r="1.2"/><circle cx="2" cy="10" r="1.2"/><circle cx="7" cy="10" r="1.2"/></svg>
+          </span>
           <button class="toggle-switch on" id="aics-toggle" type="button" role="switch" aria-checked="true" title="Toggle AI Context Switch">
             <span class="toggle-label">CS</span>
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
           </button>
           <button class="btn-profile" id="aics-profile" type="button" title="Click to switch profile">Core</button>
-          <button class="btn-expand" id="aics-expand" type="button" title="More actions">▲</button>
+          <button class="btn-lock unlocked" id="aics-lock" type="button" title="Movable (click to fix in place)" aria-pressed="false"></button>
+          <button class="btn-expand" id="aics-expand" type="button" title="More actions">▼</button>
         </div>
       </div>
     `;
 
+    wrapEl = shadowRoot.getElementById('aics-wrap');
+    dragHandleEl = shadowRoot.getElementById('aics-drag');
     toggleBtnEl = shadowRoot.getElementById('aics-toggle');
     profileBtnEl = shadowRoot.getElementById('aics-profile');
+    lockBtnEl = shadowRoot.getElementById('aics-lock');
     expandBtnEl = shadowRoot.getElementById('aics-expand');
     panelEl = shadowRoot.getElementById('aics-panel');
     toastEl = shadowRoot.getElementById('aics-toast');
 
+    renderLockButton(false);
+
+    dragHandleEl.addEventListener('pointerdown', startDrag);
     toggleBtnEl.addEventListener('click', toggleContextSwitch);
     profileBtnEl.addEventListener('click', cycleActiveProfile);
+    lockBtnEl.addEventListener('click', toggleWidgetLock);
     expandBtnEl.addEventListener('click', () => {
       isExpanded = !isExpanded;
       panelEl.classList.toggle('open', isExpanded);
-      expandBtnEl.textContent = isExpanded ? '▼' : '▲';
+      updatePanelPlacement();
     });
 
     shadowRoot.getElementById('aics-inject').addEventListener('click', injectManuallyIntoBox);
     shadowRoot.getElementById('aics-save-sel').addEventListener('click', saveCurrentSelection);
     shadowRoot.getElementById('aics-distill').addEventListener('click', insertDistillPrompt);
     shadowRoot.getElementById('aics-import-distill').addEventListener('click', importLastDistilledReply);
+    shadowRoot.getElementById('aics-reset-pos').addEventListener('click', resetWidgetPosition);
 
     document.documentElement.appendChild(hostEl);
+    updatePanelPlacement();
   }
 
   function renderWidget() {
@@ -853,6 +1040,9 @@
     toggleBtnEl.setAttribute('aria-checked', on ? 'true' : 'false');
     toggleBtnEl.title = on ? 'AI Context Switch: ON' : 'AI Context Switch: OFF';
     profileBtnEl.textContent = `${active ? active.name : 'Core'} (${count})`;
+
+    renderLockButton(Boolean(cachedState.widgetLocked));
+    applyWidgetPosition(cachedState.widgetPosition);
   }
 
   loadInitialState();

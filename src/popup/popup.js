@@ -39,6 +39,8 @@
   const settingMaxChars = document.getElementById('setting-max-chars');
   const settingDrift = document.getElementById('setting-drift');
   const settingWidget = document.getElementById('setting-widget');
+  const settingWidgetLocked = document.getElementById('setting-widget-locked');
+  const resetPillBtn = document.getElementById('reset-pill-btn');
 
   const exportJsonBtn = document.getElementById('export-json-btn');
   const exportMdBtn = document.getElementById('export-md-btn');
@@ -176,6 +178,7 @@
     settingMaxChars.value = String(currentState.maxContextChars);
     settingDrift.value = String(currentState.driftInterval);
     settingWidget.checked = Boolean(currentState.showFloatingWidget);
+    settingWidgetLocked.checked = Boolean(currentState.widgetLocked);
   }
 
   function renderAll() {
@@ -343,6 +346,7 @@
       s.maxContextChars = Number(settingMaxChars.value) || s.maxContextChars;
       s.driftInterval = Number(settingDrift.value);
       s.showFloatingWidget = settingWidget.checked;
+      s.widgetLocked = settingWidgetLocked.checked;
       return s;
     }).then((next) => {
       currentState = next;
@@ -356,6 +360,18 @@
   settingMaxChars.addEventListener('change', saveSettings);
   settingDrift.addEventListener('change', saveSettings);
   settingWidget.addEventListener('change', saveSettings);
+  settingWidgetLocked.addEventListener('change', saveSettings);
+
+  resetPillBtn.addEventListener('click', () => {
+    Store.updateState((s) => {
+      s.widgetPosition = null;
+      return s;
+    }).then((next) => {
+      currentState = next;
+      renderAll();
+      setStatus('Pill position reset to top-right');
+    });
+  });
 
   exportJsonBtn.addEventListener('click', () => {
     if (!currentState) return;
