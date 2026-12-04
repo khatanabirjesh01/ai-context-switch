@@ -38,7 +38,7 @@ Works on **Chrome, Brave, Edge, Arc, and Vivaldi**:
 2. Enable **Developer mode** (top-right toggle).
 3. Click **Load unpacked** and select this repository folder.
 4. *(Optional personal seed)* Copy `seed-profile.example.json` to `local-seed.json` (already gitignored) before loading if you want a pre-populated local profile on first run, or import `.json` / `.md` from the popup under **Settings & Files**.
-5. Visit `https://chat.deepseek.com/` and click the extension icon or the draggable top-right `CS` pill (drag the `⋮⋮` grip to move it anywhere, or click the padlock icon to fix it in place).
+5. Visit `https://chat.deepseek.com/` and use the top-right `CS` floating pill (starts **Locked** so it won't move accidentally; click **Locked** to unlock into **Move** mode, drag to adjust position, then click **Move** to lock it back).
 
 ---
 

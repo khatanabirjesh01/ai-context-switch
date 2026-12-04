@@ -41,7 +41,7 @@
       maxContextChars: 1400,
       driftInterval: 10,
       showFloatingWidget: true,
-      widgetLocked: false,
+      widgetLocked: true,
       widgetPosition: null,
       profiles: [
         {
@@ -148,7 +148,7 @@
       maxContextChars: clampNumber(raw.maxContextChars, 250, 8000, base.maxContextChars),
       driftInterval: clampNumber(raw.driftInterval, 0, 100, base.driftInterval),
       showFloatingWidget: raw.showFloatingWidget !== undefined ? Boolean(raw.showFloatingWidget) : true,
-      widgetLocked: raw.widgetLocked !== undefined ? Boolean(raw.widgetLocked) : false,
+      widgetLocked: raw.widgetLocked !== undefined ? Boolean(raw.widgetLocked) : base.widgetLocked,
       widgetPosition,
       profiles
     };

@@ -36,6 +36,7 @@
   let hostEl = null;
   let shadowRoot = null;
   let wrapEl = null;
+  let pillEl = null;
   let dragHandleEl = null;
   let toggleBtnEl = null;
   let profileBtnEl = null;
@@ -734,7 +735,8 @@
 
   function startDrag(e) {
     if (e.button !== 0) return;
-    if (cachedState && cachedState.widgetLocked) return;
+    const isLocked = cachedState ? Boolean(cachedState.widgetLocked) : true;
+    if (isLocked) return;
     e.preventDefault();
 
     const startX = e.clientX;
@@ -745,6 +747,7 @@
     let moved = false;
 
     dragHandleEl.style.cursor = 'grabbing';
+    if (pillEl) pillEl.style.cursor = 'grabbing';
 
     function onMove(ev) {
       const dx = ev.clientX - startX;
@@ -768,6 +771,7 @@
       window.removeEventListener('pointerup', onUp, true);
       window.removeEventListener('pointercancel', onUp, true);
       if (dragHandleEl) dragHandleEl.style.cursor = 'grab';
+      if (pillEl) pillEl.style.cursor = '';
       activeDragCleanup = null;
     }
 
@@ -795,12 +799,13 @@
   function renderLockButton(locked) {
     if (!lockBtnEl || !dragHandleEl) return;
     lockBtnEl.className = `btn-lock ${locked ? 'locked' : 'unlocked'}`;
-    lockBtnEl.title = locked ? 'Fixed in place (click to unlock)' : 'Movable (click to lock in place)';
+    lockBtnEl.title = locked ? 'Locked in place (click to unlock and move)' : 'Unlocked for moving (drag pill, then click to lock)';
     lockBtnEl.setAttribute('aria-pressed', locked ? 'true' : 'false');
     dragHandleEl.classList.toggle('locked', locked);
+    if (pillEl) pillEl.classList.toggle('movable', !locked);
     lockBtnEl.innerHTML = locked
-      ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
-      : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+      ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Locked</span>'
+      : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg><span>Move</span>';
   }
 
   function ensureWidgetMounted() {
@@ -863,6 +868,10 @@
           border-radius: 999px;
           padding: 4px 7px;
           box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+        }
+        .pill.movable {
+          border: 1px dashed #38bdf8;
+          cursor: grab;
         }
         button {
           all: unset;
@@ -935,12 +944,22 @@
         .btn-lock {
           display: inline-flex;
           align-items: center;
-          justify-content: center;
-          padding: 3px 5px;
-          color: #94a3b8;
+          gap: 3px;
+          padding: 2px 7px;
+          font-size: 10px;
+          font-weight: 700;
+          border-radius: 999px;
+          border: 1px solid transparent;
         }
         .btn-lock.locked {
+          background: #292524;
           color: #fbbf24;
+          border-color: #92400e;
+        }
+        .btn-lock.unlocked {
+          background: #0c4a6e;
+          color: #7dd3fc;
+          border-color: #0284c7;
         }
         .btn-expand {
           color: #94a3b8;
@@ -978,8 +997,8 @@
           <button id="aics-import-distill" type="button">Import Distilled Facts</button>
           <button id="aics-reset-pos" type="button">Reset Pill Position</button>
         </div>
-        <div class="pill">
-          <span class="drag-handle" id="aics-drag" title="Drag to move pill">
+        <div class="pill" id="aics-pill">
+          <span class="drag-handle locked" id="aics-drag" title="Drag to move pill">
             <svg width="10" height="12" viewBox="0 0 10 12" fill="currentColor"><circle cx="2" cy="2" r="1.2"/><circle cx="7" cy="2" r="1.2"/><circle cx="2" cy="6" r="1.2"/><circle cx="7" cy="6" r="1.2"/><circle cx="2" cy="10" r="1.2"/><circle cx="7" cy="10" r="1.2"/></svg>
           </span>
           <button class="toggle-switch on" id="aics-toggle" type="button" role="switch" aria-checked="true" title="Toggle AI Context Switch">
@@ -987,13 +1006,14 @@
             <span class="toggle-track"><span class="toggle-thumb"></span></span>
           </button>
           <button class="btn-profile" id="aics-profile" type="button" title="Click to switch profile">Core</button>
-          <button class="btn-lock unlocked" id="aics-lock" type="button" title="Movable (click to fix in place)" aria-pressed="false"></button>
+          <button class="btn-lock locked" id="aics-lock" type="button" title="Locked in place (click to unlock and move)" aria-pressed="true"></button>
           <button class="btn-expand" id="aics-expand" type="button" title="More actions">▼</button>
         </div>
       </div>
     `;
 
     wrapEl = shadowRoot.getElementById('aics-wrap');
+    pillEl = shadowRoot.getElementById('aics-pill');
     dragHandleEl = shadowRoot.getElementById('aics-drag');
     toggleBtnEl = shadowRoot.getElementById('aics-toggle');
     profileBtnEl = shadowRoot.getElementById('aics-profile');
@@ -1002,9 +1022,13 @@
     panelEl = shadowRoot.getElementById('aics-panel');
     toastEl = shadowRoot.getElementById('aics-toast');
 
-    renderLockButton(false);
+    renderLockButton(true);
 
     dragHandleEl.addEventListener('pointerdown', startDrag);
+    pillEl.addEventListener('pointerdown', (e) => {
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      startDrag(e);
+    });
     toggleBtnEl.addEventListener('click', toggleContextSwitch);
     profileBtnEl.addEventListener('click', cycleActiveProfile);
     lockBtnEl.addEventListener('click', toggleWidgetLock);

@@ -67,9 +67,9 @@
     assert(normalized.deliveryMode === 'invisible', 'invalid deliveryMode falls back to invisible');
     assert(normalized.profiles[0].memories.length === 1, 'duplicate memory deduplicated');
     assert(Engine.normalizeState({ deliveryMode: 'visible' }).deliveryMode === 'visible', 'valid deliveryMode preserved');
-    assert(def.widgetLocked === false && def.widgetPosition === null, 'default widget unlocked at default pos');
-    var posState = Engine.normalizeState({ widgetLocked: true, widgetPosition: { left: 120.4, top: -10 } });
-    assert(posState.widgetLocked === true, 'widgetLocked preserved');
+    assert(def.widgetLocked === true && def.widgetPosition === null, 'default widget locked at default pos');
+    var posState = Engine.normalizeState({ widgetLocked: false, widgetPosition: { left: 120.4, top: -10 } });
+    assert(posState.widgetLocked === false, 'widgetLocked false preserved');
     assert(posState.widgetPosition && posState.widgetPosition.left === 120 && posState.widgetPosition.top === 0, 'widgetPosition clamped and rounded');
   });
 
