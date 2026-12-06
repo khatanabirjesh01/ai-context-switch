@@ -838,9 +838,10 @@
           flex-direction: column;
           align-items: flex-end;
           gap: 6px;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
           font-size: 12px;
-          color: #e2e8f0;
+          color: #f4f4f5;
+          -webkit-font-smoothing: antialiased;
         }
         .wrap.open-down {
           flex-direction: column-reverse;
@@ -850,27 +851,31 @@
         }
         .toast {
           display: none;
-          background: #0f172a;
-          color: #f8fafc;
-          border: 1px solid #334155;
-          border-radius: 6px;
-          padding: 5px 9px;
+          background: #161618;
+          color: #e4e4e7;
+          border: 1px solid rgba(255, 255, 255, 0.11);
+          border-radius: 8px;
+          padding: 5px 10px;
           font-size: 11px;
+          letter-spacing: -0.005em;
           max-width: 260px;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
         }
         .toast.visible { display: block; }
         .pill {
           display: flex;
           align-items: center;
-          gap: 4px;
-          background: #0f172a;
-          border: 1px solid #475569;
+          gap: 5px;
+          background: #161618;
+          border: 1px solid rgba(255, 255, 255, 0.10);
           border-radius: 999px;
-          padding: 4px 7px;
-          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+          padding: 4px 6px 4px 8px;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+          transition: border-color 0.14s ease, box-shadow 0.14s ease;
         }
         .pill.movable {
-          border: 1px dashed #38bdf8;
+          border-color: rgba(255, 255, 255, 0.30);
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(255, 255, 255, 0.06);
           cursor: grab;
         }
         button {
@@ -879,122 +884,149 @@
           border-radius: 999px;
           padding: 3px 8px;
           font-size: 11px;
-          font-weight: 600;
-          line-height: 1.3;
+          font-weight: 500;
+          letter-spacing: -0.01em;
+          line-height: 1.35;
           user-select: none;
+          transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
         }
-        button:hover { opacity: 0.9; }
         .drag-handle {
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          padding: 3px 4px;
-          color: #94a3b8;
+          padding: 3px 3px;
+          color: #71717a;
           cursor: grab;
           touch-action: none;
           user-select: none;
         }
-        .drag-handle:hover { color: #e2e8f0; }
+        .drag-handle:hover { color: #e4e4e7; }
         .drag-handle.locked { display: none; }
         .toggle-switch {
           display: inline-flex;
           align-items: center;
-          gap: 5px;
+          gap: 6px;
           padding: 2px 4px;
         }
         .toggle-label {
           font-size: 11px;
-          font-weight: 700;
-          color: #cbd5e1;
+          font-weight: 600;
+          color: #71717a;
         }
         .toggle-track {
           position: relative;
-          width: 30px;
-          height: 17px;
+          width: 28px;
+          height: 16px;
           border-radius: 999px;
-          background: #334155;
+          background: #27272c;
+          border: 1px solid rgba(255, 255, 255, 0.08);
           display: inline-block;
+          transition: background-color 0.14s ease, border-color 0.14s ease;
         }
         .toggle-thumb {
           position: absolute;
           top: 2px;
           left: 2px;
-          width: 13px;
-          height: 13px;
+          width: 12px;
+          height: 12px;
           border-radius: 50%;
-          background: #f8fafc;
+          background: #a1a1aa;
+          transition: transform 0.14s ease, background-color 0.14s ease;
         }
         .toggle-switch.on .toggle-track {
-          background: #10b981;
+          background: #3f7d63;
+          border-color: rgba(255, 255, 255, 0.14);
         }
         .toggle-switch.on .toggle-label {
-          color: #34d399;
+          color: #e4e4e7;
         }
         .toggle-switch.on .toggle-thumb {
-          transform: translateX(13px);
+          transform: translateX(12px);
+          background: #fafafa;
         }
         .btn-profile {
-          color: #cbd5e1;
-          background: #1e293b;
-          max-width: 120px;
+          color: #d4d4d8;
+          background: #222226;
+          border: 1px solid rgba(255, 255, 255, 0.06);
+          max-width: 132px;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+          font-variant-numeric: tabular-nums;
+        }
+        .btn-profile:hover {
+          background: #2b2b30;
+          color: #fafafa;
         }
         .btn-lock {
           display: inline-flex;
           align-items: center;
-          gap: 3px;
-          padding: 2px 7px;
-          font-size: 10px;
-          font-weight: 700;
+          gap: 4px;
+          padding: 3px 8px;
+          font-size: 10.5px;
+          font-weight: 500;
           border-radius: 999px;
-          border: 1px solid transparent;
+          border: 1px solid rgba(255, 255, 255, 0.07);
         }
         .btn-lock.locked {
-          background: #292524;
-          color: #fbbf24;
-          border-color: #92400e;
+          background: #1e1e22;
+          color: #8b8b95;
+        }
+        .btn-lock.locked:hover {
+          background: #27272c;
+          color: #d4d4d8;
         }
         .btn-lock.unlocked {
-          background: #0c4a6e;
-          color: #7dd3fc;
-          border-color: #0284c7;
+          background: #2b2b30;
+          color: #f4f4f5;
+          border-color: rgba(255, 255, 255, 0.22);
         }
         .btn-expand {
-          color: #94a3b8;
+          color: #71717a;
           padding: 3px 6px;
+          font-size: 10px;
+        }
+        .btn-expand:hover {
+          color: #e4e4e7;
         }
         .panel {
           display: none;
           flex-direction: column;
-          gap: 4px;
-          background: #0f172a;
-          border: 1px solid #334155;
-          border-radius: 8px;
-          padding: 6px;
-          min-width: 164px;
+          gap: 2px;
+          background: #161618;
+          border: 1px solid rgba(255, 255, 255, 0.10);
+          border-radius: 10px;
+          padding: 5px;
+          min-width: 172px;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.05);
         }
         .panel.open { display: flex; }
         .panel button {
-          border-radius: 5px;
-          padding: 5px 8px;
-          background: #1e293b;
-          color: #e2e8f0;
+          border-radius: 6px;
+          padding: 6px 9px;
+          background: transparent;
+          color: #d4d4d8;
           font-weight: 500;
           text-align: left;
         }
         .panel button:hover {
-          background: #334155;
+          background: #242429;
+          color: #fafafa;
+        }
+        .panel .sep {
+          height: 1px;
+          background: rgba(255, 255, 255, 0.07);
+          margin: 3px 4px;
         }
       </style>
       <div class="wrap" id="aics-wrap">
         <div class="toast" id="aics-toast"></div>
         <div class="panel" id="aics-panel">
-          <button id="aics-inject" type="button">+ Inject Context Now</button>
+          <button id="aics-inject" type="button">Inject Context Now</button>
           <button id="aics-save-sel" type="button">Save Highlighted Text</button>
           <button id="aics-distill" type="button">Insert Distill Prompt</button>
           <button id="aics-import-distill" type="button">Import Distilled Facts</button>
+          <div class="sep"></div>
           <button id="aics-reset-pos" type="button">Reset Pill Position</button>
         </div>
         <div class="pill" id="aics-pill">
@@ -1063,7 +1095,7 @@
     toggleBtnEl.className = `toggle-switch ${on ? 'on' : 'off'}`;
     toggleBtnEl.setAttribute('aria-checked', on ? 'true' : 'false');
     toggleBtnEl.title = on ? 'AI Context Switch: ON' : 'AI Context Switch: OFF';
-    profileBtnEl.textContent = `${active ? active.name : 'Core'} (${count})`;
+    profileBtnEl.textContent = `${active ? active.name : 'Core'} · ${count}`;
 
     renderLockButton(Boolean(cachedState.widgetLocked));
     applyWidgetPosition(cachedState.widgetPosition);

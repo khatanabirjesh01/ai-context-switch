@@ -72,7 +72,7 @@
       const p = profiles[i];
       const opt = document.createElement('option');
       opt.value = p.id;
-      opt.textContent = `${p.name} (${p.memories.length})`;
+      opt.textContent = `${p.name} · ${p.memories.length}`;
       if (p.id === currentState.activeProfileId) {
         opt.selected = true;
       }
